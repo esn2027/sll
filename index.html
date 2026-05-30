@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+<title>Particle Hand · Pro</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap');
+  :root{
+    --c0:#000008;--c1:#0a0a1a;
+    --pink:#f472b6;--violet:#818cf8;--cyan:#22d3ee;
+    --gold:#fbbf24;--lime:#86efac;--red:#f43f5e;
+    --white:#f8fafc;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:var(--c0);touch-action:none}
+  #app{position:relative;width:100vw;height:100dvh}
+
+  /* Video hidden but active */
+  #webcam{
+    position:absolute;inset:0;
+    width:100%;height:100%;object-fit:cover;
+    transform:scaleX(-1);
+    opacity:0;pointer-events:none;z-index:0;
+  }
+
+  /* Canvas stack */
+  canvas{position:absolute;inset:0;width:100%;height:100%}
+  #bgCanvas {z-index:1}
+  #mainCanvas{z-index:2;transform:scaleX(-1)}
+  #fxCanvas  {z-index:3;pointer-events:none}
+  #uiCanvas  {z-index:4;pointer-events:none}
+
+  /* HUD */
+  #hud{
+    position:absolute;bottom:0;left:0;right:0;
+    z-index:10;display:flex;flex-direction:column;
+    align-items:center;gap:6px;padding-bottom:max(20px,env(safe-area-inset-bottom));
+    pointer-events:none;
+  }
+  #gestureRow{display:flex;gap:10px;align-items:center}
+  .gChip{
+    font-family:'Space Mono',monospace;
+    font-size:11px;letter-spacing:.15em;
+    color:rgba(255,255,255,.3);
+    background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.08);
+    padding:4px 12px;border-radius:100px;
+    transition:all .3s;white-space:nowrap;
+  }
+  .gChip.active{
+    color:#fff;background:rgba(255,255,255,.12);
+    border-color:rgba(255,255,255,.3);
+    box-shadow:0 0 16px rgba(255,255,255,.15);
+  }
+  #fps{
+    font-family:'Space Mono',monospace;
+    font-size:10px;color:rgba(255,255,255,.2);
+    letter-spacing:.08em;
+  }
+
+  /* Hints top-right */
+  #hints{
+    position:absolute;top:max(16px,env(safe-area-inset-top));right:16px;
+    z-index:10;display:flex;flex-direction:column;gap:5px;pointer-events:none;
+  }
+  .hint{
+    font-family:'Space Mono',monospace;
+    font-size:10px;letter-spacing:.08em;
+    color:rgba(255,255,255,.28);
+    background:rgba(0,0,0,.4);
+    border:1px solid rgba(255,255,255,.07);
+    padding:3px 10px;border-radius:6px;
+    white-space:nowrap;backdrop-filter:blur(6px);
+  }
+
+  /* Permission overlay */
+  #overlay{
+    position:absolute;inset:0;z-index:99;
+    background:radial-gradient(ellipse at 50% 60%,#0d0d2a 0%,#000 100%);
+    display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:24px;
+    padding:32px;
+  }
+  .ol-glow{
+    width:120px;height:120px;border-radius:50%;
+    background:radial-gradient(circle,rgba(130,92,255,.35),transparent 70%);
+    display:flex;align-items:center;justify-content:center;
+    font-size:52px;animation:breathe 3s ease-in-out infinite;
+  }
+  @keyframes breathe{0%,100%{transform:scale(1);opacity:.8}50%{transform:scale(1.12);opacity:1}}
+  #overlay h1{
+    font-family:'Space Mono',monospace;
+    font-size:clamp(1.1rem,5vw,1.9rem);
+    font-weight:700;color:#fff;
+    text-align:center;letter-spacing:.04em;
+    text-shadow:0 0 40px rgba(130,92,255,.6);
+  }
+  #overlay p{
+    font-family:'Space Mono',monospace;
+    font-size:12px;line-height:1.9;
+    color:rgba(255,255,255,.4);
+    text-align:center;max-width:320px;letter-spacing:.05em;
+  }
+  #startBtn{
+    font-family:'Space Mono',monospace;
+    padding:14px 40px;border-radius:100px;
+    border:1px solid rgba(130,92,255,.7);
+    background:rgba(130,92,255,.12);
+    color:#c4b5fd;font-size:13px;
+    letter-spacing:.18em;cursor:pointer;
+    transition:all .3s;position:relative;overflow:hidden;
+  }
+  #startBtn::before{
+    content:'';position:absolute;inset:0;
+    background:radial-gradient(circle at 50% 50%,rgba(130,92,255,.3),transparent 70%);
+    opacity:0;transition:opacity .3s;
+  }
+  #startBtn:hover::before{opacity:1}
+  #startBtn:hover{
+    border-color:rgba(130,92,255,1);color:#fff;
+    box-shadow:0 0 30px rgba(130,92,255,.5),inset 0 0 20px rgba(130,92,255,.1);
+  }
+  #startBtn:active{transform:scale(.97)}
+  #errBox{
+    font-family:'Space Mono',monospace;
+    font-size:11px;color:#f87171;
+    text-align:center;max-width:300px;
+    line-height:1.7;display:none;letter-spacing:.05em;
+    background:rgba(248,113,113,.08);
+    border:1px solid rgba(248,113,113,.2);
+    padding:12px 16px;border-radius:10px;
+  }
+  #loadBox{
+    font-family:'Space Mono',monospace;
+    font-size:11px;color:rgba(255,255,255,.35);
+    letter-spacing:.1em;display:none;
+  }
+  .dot-pulse::after{
+    content:'...';animation:dots 1.5s steps(4,end) infinite;
+  }
+  @keyframes dots{
+    0%,100%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <video id="webcam" autoplay muted playsinline></video>
+  <canvas id="bgCanvas"></canvas>
+  <canvas id="mainCanvas"></canvas>
+  <canvas id="fxCanvas"></canvas>
+  <canvas id="uiCanvas"></canvas>
+
+  <div id="hints">
+    <div class="hint">✊  FIST → GALAXY</div>
+    <div class="hint">☝️  1 FINGER → "1"</div>
+    <div class="hint">✌️  2 FINGERS → "2"</div>
+    <div class="hint">🤟  3 FINGERS → "3"</div>
+    <div class="hint">🖐  OPEN → I ❤ U</div>
+  </div>
+
+  <div id="hud">
+    <div id="gestureRow">
+      <div class="gChip" id="chip0">LEFT: —</div>
+      <div class="gChip" id="chip1">RIGHT: —</div>
+    </div>
+    <div id="fps">60 FPS</div>
+  </div>
+
+  <div id="overlay">
+    <div class="ol-glow">🖐</div>
+    <h1>PARTICLE HAND<br/>PRO</h1>
+    <p>دو دست همزمان تشخیص داده می‌شود<br/>
+       فیزیک واقعی · کیفیت سینمایی · موبایل‌پسند</p>
+    <button id="startBtn" onclick="initApp()">▶ &nbsp;START CAMERA</button>
+    <div id="loadBox"><span class="dot-pulse">LOADING MEDIAPIPE</span></div>
+    <div id="errBox"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous"></script>
+<script>
+/* ════════════════════════════════════════════════════
+   PARTICLE HAND PRO
+   ─ Dual-hand MediaPipe tracking
+   ─ 3 000 physics particles with spring + damping
+   ─ Cinematic glow pipeline on 4-canvas stack
+   ─ Balloon / star celebration FX
+   ════════════════════════════════════════════════════ */
+
+'use strict';
+
+/* ── DOM ── */
+const video    = document.getElementById('webcam');
+const bgCvs    = document.getElementById('bgCanvas');
+const mainCvs  = document.getElementById('mainCanvas');
+const fxCvs    = document.getElementById('fxCanvas');
+const uiCvs    = document.getElementById('uiCanvas');
+const bgCtx    = bgCvs.getContext('2d');
+const ctx      = mainCvs.getContext('2d');
+const fxCtx    = fxCvs.getContext('2d');
+const uiCtx    = uiCvs.getContext('2d');
+const overlay  = document.getElementById('overlay');
+const errBox   = document.getElementById('errBox');
+const loadBox  = document.getElementById('loadBox');
+const startBtn = document.getElementById('startBtn');
+const chip0    = document.getElementById('chip0');
+const chip1    = document.getElementById('chip1');
+const fpsEl    = document.getElementById('fps');
+
+/* ── Config ── */
+const N_PARTICLES  = 3000;
+const SPRING       = 0.062;   // how fast particles chase target
+const DAMPING      = 0.80;    // velocity damping (lower = more drift)
+const GLOW_BLUR    = 16;
+const TRAIL_ALPHA  = 0.15;    // lower = longer comet tails
+
+/* ── Resize ── */
+function resize() {
+  [bgCvs, mainCvs, fxCvs, uiCvs].forEach(c => {
+    c.width  = window.innerWidth;
+    c.height = window.innerHeight;
+  });
+  rebuildMaps();
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ════════════════════════════════════════════════════
+   POINT MAP BUILDER
+   Renders text to offscreen canvas, samples lit pixels
+   ════════════════════════════════════════════════════ */
+const pointMaps = {};
+
+function buildMap(text) {
+  const W = mainCvs.width, H = mainCvs.height;
+  const off = document.createElement('canvas');
+  off.width = W; off.height = H;
+  const c = off.getContext('2d');
+  const fs = Math.min(W, H) * 0.68;
+  c.fillStyle = '#fff';
+  c.font = `900 ${fs}px 'Arial Black', Arial, sans-serif`;
+  c.textAlign    = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(text, W / 2, H / 2);
+
+  const data = c.getImageData(0, 0, W, H).data;
+  const pts  = [];
+  const step = Math.max(3, Math.floor(Math.sqrt(W * H / 12000)));
+  for (let y = 0; y < H; y += step)
+    for (let x = 0; x < W; x += step)
+      if (data[(y * W + x) * 4 + 3] > 128)
+        pts.push({ x, y });
+
+  /* Resample to exactly N_PARTICLES */
+  const out = new Array(N_PARTICLES);
+  const cx = W / 2, cy = H / 2;
+  for (let i = 0; i < N_PARTICLES; i++) {
+    if (pts.length === 0) { out[i] = { x: cx, y: cy }; continue; }
+    out[i] = pts[Math.floor(i / N_PARTICLES * pts.length)];
+  }
+  return out;
+}
+
+function rebuildMaps() {
+  pointMaps['1']    = buildMap('1');
+  pointMaps['2']    = buildMap('2');
+  pointMaps['3']    = buildMap('3');
+  pointMaps['love'] = buildMap('I \u2764 U');
+}
+
+/* ════════════════════════════════════════════════════
+   PALETTES
+   ════════════════════════════════════════════════════ */
+const PAL = {
+  nebula : ['#f0abfc','#818cf8','#67e8f9','#e879f9','#a78bfa','#c4b5fd'],
+  digit  : ['#facc15','#fb923c','#f472b6','#34d399','#60a5fa','#fff'],
+  love   : ['#f43f5e','#fb7185','#fda4af','#fecdd3','#fff','#ffe4e6'],
+};
+
+/* ════════════════════════════════════════════════════
+   PARTICLE CLASS  (spring physics)
+   ════════════════════════════════════════════════════ */
+class Particle {
+  constructor(i) {
+    this.idx   = i;
+    this.x     = Math.random() * mainCvs.width;
+    this.y     = Math.random() * mainCvs.height;
+    this.tx    = this.x;
+    this.ty    = this.y;
+    this.vx    = 0;
+    this.vy    = 0;
+    /* nebula orbit */
+    this.angle = Math.random() * Math.PI * 2;
+    this.orbit = 20 + Math.random() * 130;
+    this.speed = (0.004 + Math.random() * 0.009) * (Math.random() < .5 ? 1 : -1);
+    this.phase = Math.random() * Math.PI * 2;
+    /* visuals */
+    this.size  = 0.6 + Math.random() * 1.6;
+    this.alpha = 0.55 + Math.random() * 0.45;
+    this.color = PAL.nebula[i % PAL.nebula.length];
+  }
+
+  update() {
+    /* spring toward target */
+    const dx = this.tx - this.x;
+    const dy = this.ty - this.y;
+    this.vx  = this.vx * DAMPING + dx * SPRING;
+    this.vy  = this.vy * DAMPING + dy * SPRING;
+    this.x  += this.vx;
+    this.y  += this.vy;
+  }
+
+  draw() {
+    ctx.shadowColor  = this.color;
+    ctx.fillStyle    = this.color;
+    ctx.globalAlpha  = this.alpha;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+const particles = Array.from({ length: N_PARTICLES }, (_, i) => new Particle(i));
+
+/* ════════════════════════════════════════════════════
+   DUAL-HAND STATE MACHINE
+   ════════════════════════════════════════════════════ */
+/* Each detected hand independently drives one half of the screen */
+let hands_state = ['nebula', 'nebula'];   // [hand0, hand1]
+let dominant_state = 'nebula';            // drives the particle system
+
+/* Priority: love > 3 > 2 > 1 > nebula */
+const PRIORITY = { nebula:0, '1':1, '2':2, '3':3, love:4 };
+
+function computeDominant() {
+  let best = 'nebula';
+  for (const s of hands_state) {
+    if (PRIORITY[s] > PRIORITY[best]) best = s;
+  }
+  return best;
+}
+
+/* ════════════════════════════════════════════════════
+   NEBULA SWIRL  (galaxy disc physics)
+   ════════════════════════════════════════════════════ */
+let nebulaT = 0;
+
+function updateNebulaTargets() {
+  const cx = mainCvs.width  / 2;
+  const cy = mainCvs.height / 2;
+  nebulaT += 0.00035;
+
+  particles.forEach((p, i) => {
+    p.angle += p.speed;
+    /* multi-arm spiral wobble */
+    const armOffset = (i % 3) * (Math.PI * 2 / 3);
+    const wobble    = Math.sin(nebulaT * 2 + p.phase + armOffset) * 22;
+    const r         = p.orbit + wobble;
+    /* flatten into galaxy disc */
+    p.tx = cx + Math.cos(p.angle) * r;
+    p.ty = cy + Math.sin(p.angle) * r * 0.48;
+  });
+}
+
+/* ════════════════════════════════════════════════════
+   TARGET ASSIGNMENT
+   ════════════════════════════════════════════════════ */
+let lastDominant = '';
+
+function assignTargets(state) {
+  if (state === 'nebula') return; /* targets updated per-frame */
+
+  const pts = pointMaps[state];
+  const pal = state === 'love' ? PAL.love : PAL.digit;
+
+  particles.forEach((p, i) => {
+    const pt   = pts[i];
+    p.tx       = pt.x;
+    p.ty       = pt.y;
+    /* stagger color updates for wave-like morph effect */
+    setTimeout(() => {
+      p.color = pal[Math.floor(Math.random() * pal.length)];
+    }, i * 0.08);
+  });
+}
+
+function setState(newState) {
+  if (newState === lastDominant) return;
+
+  if (newState === 'love' && lastDominant !== 'love') spawnFX();
+  else if (newState !== 'love' && lastDominant === 'love') clearFX();
+
+  lastDominant = newState;
+  dominant_state = newState;
+  assignTargets(newState);
+  updateHUD();
+}
+
+/* ════════════════════════════════════════════════════
+   HUD UPDATE
+   ════════════════════════════════════════════════════ */
+const STATE_LABELS = {
+  nebula:'✊ NEBULA', '1':'☝️ ONE', '2':'✌️ TWO', '3':'🤟 THREE', love:'🖐 I ❤ U'
+};
+const HAND_NAMES  = ['LEFT', 'RIGHT'];
+
+function updateHUD() {
+  [chip0, chip1].forEach((chip, i) => {
+    const s   = hands_state[i] || 'nebula';
+    const lbl = STATE_LABELS[s] || '—';
+    chip.textContent = HAND_NAMES[i] + ': ' + lbl;
+    chip.classList.toggle('active', s !== 'nebula');
+  });
+}
+
+/* ════════════════════════════════════════════════════
+   BACKGROUND — animated deep-space gradient
+   ════════════════════════════════════════════════════ */
+let bgT = 0;
+function drawBackground() {
+  bgT += 0.003;
+  const W = bgCvs.width, H = bgCvs.height;
+  bgCtx.clearRect(0, 0, W, H);
+
+  /* Deep space base */
+  const g = bgCtx.createRadialGradient(W*.5, H*.55, 0, W*.5, H*.5, H*.85);
+  g.addColorStop(0,   'rgba(18,12,40,1)');
+  g.addColorStop(.5,  'rgba(8,5,25,1)');
+  g.addColorStop(1,   'rgba(0,0,8,1)');
+  bgCtx.fillStyle = g;
+  bgCtx.fillRect(0, 0, W, H);
+
+  /* Nebula cloud layers */
+  const clouds = [
+    { x:.3, y:.35, r:.45, c:'rgba(88,28,135,.18)' },
+    { x:.7, y:.6,  r:.4,  c:'rgba(30,58,138,.14)' },
+    { x:.5, y:.8,  r:.35, c:'rgba(157,23,77,.10)' },
+  ];
+  clouds.forEach(cl => {
+    const cx = W*cl.x + Math.sin(bgT + cl.r)*W*.04;
+    const cy = H*cl.y + Math.cos(bgT * .7 + cl.r)*H*.03;
+    const gr = bgCtx.createRadialGradient(cx,cy,0,cx,cy,W*cl.r);
+    gr.addColorStop(0, cl.c);
+    gr.addColorStop(1, 'transparent');
+    bgCtx.fillStyle = gr;
+    bgCtx.fillRect(0, 0, W, H);
+  });
+
+  /* Tiny static stars (painted once then kept by low trail alpha) */
+  if (!bgCtx._starsDrawn) {
+    bgCtx._starsDrawn = true;
+    for (let i = 0; i < 220; i++) {
+      const sx = Math.random() * W;
+      const sy = Math.random() * H;
+      const sr = Math.random() * 1.1;
+      bgCtx.fillStyle = `rgba(255,255,255,${Math.random()*.6+.1})`;
+      bgCtx.beginPath();
+      bgCtx.arc(sx, sy, sr, 0, Math.PI*2);
+      bgCtx.fill();
+    }
+  }
+}
+
+/* ════════════════════════════════════════════════════
+   FX LAYER — Balloons, Confetti, Twinkling Stars
+   ════════════════════════════════════════════════════ */
+const EMOJIS = ['🎈','🎀','🎊','💖','✨','🌸','💝','🎁','🌟','💫'];
+let fxActive = false, fxObjects = [], fxRaf = null;
+
+function spawnFX() {
+  fxObjects = [];
+  const W = fxCvs.width, H = fxCvs.height;
+
+  /* Balloons */
+  for (let i = 0; i < 24; i++) {
+    const bx = Math.random() * W;
+    fxObjects.push({
+      type:'balloon', emoji:EMOJIS[i % EMOJIS.length],
+      x:bx, y:H + 60 + Math.random()*160, baseX:bx,
+      phase:Math.random()*Math.PI*2,
+      freq:0.018 + Math.random()*.022,
+      amp:24 + Math.random()*40,
+      spd:1.1 + Math.random()*2.4,
+      sz:26 + Math.random()*32, op:0
+    });
+  }
+
+  /* Confetti ribbons */
+  const RIBBON_COLS = ['#f43f5e','#facc15','#34d399','#60a5fa','#c084fc','#fb923c'];
+  for (let i = 0; i < 70; i++) {
+    fxObjects.push({
+      type:'confetti',
+      x:Math.random()*W, y:-10 - Math.random()*H*.5,
+      w:4 + Math.random()*7, h:9 + Math.random()*10,
+      rot:Math.random()*Math.PI*2,
+      rotSpd:(Math.random()-.5)*.12,
+      vx:(Math.random()-.5)*1.8,
+      vy:1.2 + Math.random()*2.2,
+      color:RIBBON_COLS[i % RIBBON_COLS.length],
+      op:1
+    });
+  }
+
+  /* Twinkling overlay stars */
+  for (let i = 0; i < 60; i++) {
+    fxObjects.push({
+      type:'star',
+      x:Math.random()*W, y:Math.random()*H,
+      sz:0.8 + Math.random()*2.5,
+      tw:Math.random()*Math.PI*2,
+      tspd:0.04 + Math.random()*.09,
+      col:['#fff','#fecdd3','#a5f3fc','#fde68a','#c4b5fd'][i%5]
+    });
+  }
+
+  fxActive = true;
+  if (fxRaf) cancelAnimationFrame(fxRaf);
+  animFX();
+}
+
+function clearFX() {
+  fxActive = false;
+  if (fxRaf) { cancelAnimationFrame(fxRaf); fxRaf = null; }
+  fxCtx.clearRect(0, 0, fxCvs.width, fxCvs.height);
+  fxObjects = [];
+}
+
+function animFX() {
+  if (!fxActive) return;
+  fxCtx.clearRect(0, 0, fxCvs.width, fxCvs.height);
+  let alive = false;
+
+  fxObjects.forEach(o => {
+    if (o.type === 'balloon') {
+      o.y     -= o.spd;
+      o.phase += o.freq * 2;
+      o.x      = o.baseX + Math.sin(o.phase) * o.amp;
+      o.op     = Math.min(1, o.op + .04);
+      if (o.y > -100) alive = true;
+      fxCtx.globalAlpha = o.op * Math.max(0, Math.min(1, (o.y + 100) / 120));
+      fxCtx.font = `${o.sz}px serif`;
+      fxCtx.textAlign = 'center';
+      fxCtx.textBaseline = 'middle';
+      fxCtx.fillText(o.emoji, o.x, o.y);
+
+    } else if (o.type === 'confetti') {
+      o.x  += o.vx;
+      o.y  += o.vy;
+      o.rot += o.rotSpd;
+      o.vx += (Math.random()-.5)*.1;
+      if (o.y < fxCvs.height + 20) alive = true;
+      fxCtx.save();
+      fxCtx.translate(o.x, o.y);
+      fxCtx.rotate(o.rot);
+      fxCtx.globalAlpha = Math.max(0, Math.min(1, 1 - (o.y / fxCvs.height)));
+      fxCtx.fillStyle = o.color;
+      fxCtx.fillRect(-o.w/2, -o.h/2, o.w, o.h);
+      fxCtx.restore();
+
+    } else if (o.type === 'star') {
+      o.tw += o.tspd;
+      const a = (Math.sin(o.tw) + 1) / 2;
+      fxCtx.globalAlpha  = a * .9 + .05;
+      fxCtx.fillStyle    = o.col;
+      fxCtx.shadowBlur   = 8;
+      fxCtx.shadowColor  = o.col;
+      fxCtx.beginPath();
+      fxCtx.arc(o.x, o.y, o.sz, 0, Math.PI*2);
+      fxCtx.fill();
+      fxCtx.shadowBlur   = 0;
+      alive = true;
+    }
+  });
+
+  fxCtx.globalAlpha = 1;
+  if (!alive) { clearFX(); return; }
+  fxRaf = requestAnimationFrame(animFX);
+}
+
+/* ════════════════════════════════════════════════════
+   UI CANVAS — hand skeleton overlay
+   ════════════════════════════════════════════════════ */
+let lastLandmarks = [];
+
+function drawSkeletons(landmarksArr) {
+  uiCtx.clearRect(0, 0, uiCvs.width, uiCvs.height);
+  if (!landmarksArr || landmarksArr.length === 0) return;
+
+  const W = uiCvs.width, H = uiCvs.height;
+  const CONNECTIONS = [
+    [0,1],[1,2],[2,3],[3,4],
+    [0,5],[5,6],[6,7],[7,8],
+    [5,9],[9,10],[10,11],[11,12],
+    [9,13],[13,14],[14,15],[15,16],
+    [13,17],[17,18],[18,19],[19,20],
+    [0,17]
+  ];
+
+  landmarksArr.forEach((lm, hi) => {
+    const hue = hi === 0 ? '#60a5fa' : '#f472b6';
+
+    /* Bones */
+    CONNECTIONS.forEach(([a, b]) => {
+      const ax = (1 - lm[a].x) * W;   /* mirror for mirrored canvas */
+      const ay = lm[a].y * H;
+      const bx = (1 - lm[b].x) * W;
+      const by = lm[b].y * H;
+      uiCtx.beginPath();
+      uiCtx.moveTo(ax, ay);
+      uiCtx.lineTo(bx, by);
+      uiCtx.strokeStyle = hue;
+      uiCtx.lineWidth   = 1.2;
+      uiCtx.globalAlpha = .35;
+      uiCtx.stroke();
+    });
+
+    /* Joints */
+    lm.forEach((pt, ji) => {
+      const px = (1 - pt.x) * W;
+      const py = pt.y * H;
+      const r  = ji === 0 ? 4 : ji % 4 === 0 ? 3 : 2;
+      uiCtx.beginPath();
+      uiCtx.arc(px, py, r, 0, Math.PI*2);
+      uiCtx.fillStyle    = hue;
+      uiCtx.globalAlpha  = .5;
+      uiCtx.shadowBlur   = 8;
+      uiCtx.shadowColor  = hue;
+      uiCtx.fill();
+      uiCtx.shadowBlur   = 0;
+    });
+  });
+  uiCtx.globalAlpha = 1;
+}
+
+/* ════════════════════════════════════════════════════
+   MAIN RENDER LOOP
+   ════════════════════════════════════════════════════ */
+let frameCount = 0, lastFPSTime = performance.now(), currentFPS = 60;
+
+function renderLoop() {
+  requestAnimationFrame(renderLoop);
+
+  /* FPS counter */
+  frameCount++;
+  const now = performance.now();
+  if (now - lastFPSTime >= 1000) {
+    currentFPS  = frameCount;
+    frameCount  = 0;
+    lastFPSTime = now;
+    fpsEl.textContent = currentFPS + ' FPS';
+  }
+
+  /* BG — animated deep space */
+  drawBackground();
+
+  /* Particle trail — dark fade preserves glow streaks */
+  ctx.globalAlpha = TRAIL_ALPHA;
+  ctx.fillStyle   = '#000010';
+  ctx.fillRect(0, 0, mainCvs.width, mainCvs.height);
+  ctx.globalAlpha = 1;
+
+  /* Update targets if nebula */
+  if (dominant_state === 'nebula') updateNebulaTargets();
+
+  /* Draw particles */
+  ctx.shadowBlur = GLOW_BLUR;
+  particles.forEach(p => {
+    p.update();
+    p.draw();
+  });
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
+
+  /* Skeleton overlay */
+  drawSkeletons(lastLandmarks);
+}
+
+/* ════════════════════════════════════════════════════
+   GESTURE DETECTION
+   ════════════════════════════════════════════════════ */
+function isExtended(lm, tip, pip, mcp) {
+  /* Finger extended if tip is clearly above PIP which is above MCP */
+  return lm[tip].y < lm[pip].y - 0.01
+      && lm[pip].y < lm[mcp].y + 0.04;
+}
+
+function classifyHand(lm) {
+  const idx = isExtended(lm,  8,  6,  5);
+  const mid = isExtended(lm, 12, 10,  9);
+  const rng = isExtended(lm, 16, 14, 13);
+  const pnk = isExtended(lm, 20, 18, 17);
+  const cnt = (idx?1:0) + (mid?1:0) + (rng?1:0) + (pnk?1:0);
+
+  if (cnt === 0)               return 'nebula';  // fist
+  if (cnt >= 4)                return 'love';    // open hand
+  if (cnt === 1 && idx)        return '1';
+  if (cnt === 2 && idx && mid) return '2';
+  if (cnt === 3 && idx && mid && rng) return '3';
+  return 'nebula';
+}
+
+function onResults(results) {
+  lastLandmarks = results.multiHandLandmarks || [];
+  const handedness = results.multiHandedness || [];
+
+  /* Reset both hands to nebula, then fill in detected ones */
+  hands_state = ['nebula', 'nebula'];
+
+  lastLandmarks.forEach((lm, i) => {
+    const gesture  = classifyHand(lm);
+    /* MediaPipe label is from camera perspective; we already mirror CSS */
+    const label    = handedness[i] ? handedness[i].label : 'Right';
+    const slotIdx  = label === 'Left' ? 1 : 0;
+    hands_state[slotIdx] = gesture;
+  });
+
+  /* Drive particle system by highest-priority detected gesture */
+  setState(computeDominant());
+  updateHUD();
+}
+
+/* ════════════════════════════════════════════════════
+   INIT
+   ════════════════════════════════════════════════════ */
+function initApp() {
+  startBtn.disabled = true;
+  startBtn.style.opacity = '.5';
+  errBox.style.display   = 'none';
+  loadBox.style.display  = 'block';
+
+  navigator.mediaDevices.getUserMedia({
+    video: { facingMode:'user', width:{ ideal:640 }, height:{ ideal:480 } },
+    audio: false
+  })
+  .then(stream => {
+    video.srcObject = stream;
+    video.onloadedmetadata = () => {
+      video.play();
+
+      const hands = new Hands({
+        locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${f}`
+      });
+      hands.setOptions({
+        maxNumHands           : 2,      // ← TWO HANDS
+        modelComplexity       : 1,
+        minDetectionConfidence: 0.75,
+        minTrackingConfidence : 0.65,
+      });
+      hands.onResults(onResults);
+
+      const cam = new Camera(video, {
+        onFrame : async () => { await hands.send({ image: video }); },
+        width   : 640,
+        height  : 480,
+      });
+
+      cam.start().then(() => {
+        /* Fade out overlay */
+        overlay.style.transition = 'opacity .6s';
+        overlay.style.opacity    = '0';
+        setTimeout(() => { overlay.style.display = 'none'; }, 650);
+        /* Start main loop */
+        renderLoop();
+      }).catch(handleErr);
+    };
+  })
+  .catch(handleErr);
+}
+
+function handleErr(err) {
+  loadBox.style.display  = 'none';
+  startBtn.disabled      = false;
+  startBtn.style.opacity = '1';
+  errBox.style.display   = 'block';
+  errBox.textContent     = '⚠ ' + (err.name || 'Error') + ': ' + err.message
+    + '\n\nمطمئن شوید که:\n• مرورگر Chrome یا Safari باشد\n• دوربین در تنظیمات مجاز باشد\n• از HTTPS یا localhost استفاده می‌کنید';
+}
+
+/* ════════════════════════════════════════════════════
+   PRE-CAMERA PREVIEW  (nebula while overlay visible)
+   ════════════════════════════════════════════════════ */
+(function previewLoop() {
+  if (overlay.style.display === 'none') return;
+  drawBackground();
+  ctx.globalAlpha = .14;
+  ctx.fillStyle   = '#000';
+  ctx.fillRect(0, 0, mainCvs.width, mainCvs.height);
+  ctx.globalAlpha = 1;
+  updateNebulaTargets();
+  ctx.shadowBlur = 12;
+  particles.forEach(p => { p.update(); p.draw(); });
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
+  requestAnimationFrame(previewLoop);
+})();
+</script>
+</body>
+</html>
